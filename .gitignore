@@ -7,3 +7,6 @@ storage/output/
 # thermovation_ai is fetched separately by each dev, not vendored in this repo
 # (see README "First-time setup")
 thermovation_ai/
+
+# local reference documentation
+OPERATIONS.md

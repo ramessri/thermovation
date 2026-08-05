@@ -1,0 +1,28 @@
+FROM nvidia/cuda:12.6.3-runtime-ubuntu22.04
+
+# Rebuild with --build-arg THERMOVATION_AI_REF=<tag-or-commit> to pick up a specific
+# thermovation_ai revision instead of drifting with main.
+ARG THERMOVATION_AI_REF=main
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.10 python3-pip git \
+    libsm6 libxext6 libxrender1 libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+RUN ln -s /usr/bin/python3.10 /usr/bin/python
+
+WORKDIR /app
+
+RUN git clone --branch ${THERMOVATION_AI_REF} --depth 1 \
+    https://github.com/ramessri/thermovation_ai.git /app/thermovation_ai
+
+COPY requirements-worker.txt /app/
+RUN pip install --no-cache-dir -r requirements-worker.txt
+
+COPY app/ /app/app/
+
+ENV STORAGE_DIR=/app/storage \
+    THERMOVATION_AI_DIR=/app/thermovation_ai \
+    PYTHONUNBUFFERED=1
+
+CMD ["celery", "-A", "app.celery_app", "worker", \
+     "--hostname=gtx1650-devpc@%h", "--concurrency=1", "--pool=solo", "--loglevel=info"]

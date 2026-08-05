@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg2://thermovation:thermovation@localhost:5432/thermovation"
     storage_dir: Path = Path("./storage")
     thermovation_ai_dir: Path = Path("./thermovation_ai")
+    celery_broker_url: str = "redis://localhost:6379/0"
+    celery_result_backend: str = "redis://localhost:6379/1"
 
     class Config:
         env_file = ".env"
