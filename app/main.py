@@ -97,3 +97,8 @@ def get_job(job_id: str, db: Session = Depends(get_db)):
 
 
 app.mount("/files", StaticFiles(directory=str(OUTPUT_DIR)), name="files")
+
+# Registered last: matches everything not already claimed by a route above
+# (/jobs, /jobs/{id}, /files/...). html=True serves static/index.html at "/".
+STATIC_DIR = Path(__file__).parent / "static"
+app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")

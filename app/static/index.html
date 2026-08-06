@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Thermovation</title>
+  <meta name="theme-color" content="#0f172a">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>Thermovation</h1>
+    <p class="subtitle">Upload a boiler-room video. Get room dimensions and a placement recommendation.</p>
+
+    <section id="upload-section">
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="file-input" accept=".mov,.mp4" hidden>
+        <span id="dropzone-label">Choose a video (.mov / .mp4)</span>
+      </label>
+      <button id="submit-btn" disabled>Upload &amp; run</button>
+    </section>
+
+    <section id="status-section" hidden>
+      <h2>Processing</h2>
+      <ol id="stage-list" class="stage-list"></ol>
+      <p class="hint">A 4K video takes several minutes end to end.</p>
+    </section>
+
+    <section id="error-section" hidden>
+      <h2>Failed</h2>
+      <pre id="error-text"></pre>
+      <button id="retry-btn">Try another video</button>
+    </section>
+
+    <section id="result-section" hidden>
+      <h2>Result</h2>
+      <div class="stat-grid" id="stat-grid"></div>
+      <div class="image-grid" id="image-grid"></div>
+      <button id="new-btn">Run another video</button>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,4 +1,21 @@
 services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://thermovation:thermovation@postgres:5432/thermovation
+      STORAGE_DIR: /app/storage
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
+    volumes:
+      - ./storage:/app/storage
+    ports:
+      - "8000:8000"
+
   postgres:
     image: postgres:16-alpine
     environment:

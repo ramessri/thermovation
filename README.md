@@ -14,11 +14,12 @@ git clone https://github.com/ramessri/thermovation_ai.git thermovation_ai
 Then:
 
 ```
-pip install -r requirements.txt
 copy .env.example .env
-docker compose up -d          # postgres + dockerized worker (GPU pipeline)
-uvicorn app.main:app --reload
+docker compose up -d
 ```
+
+That's it — `web` (FastAPI + frontend), `postgres`, and `worker` (GPU pipeline) all run as
+Docker containers. Only Docker itself needs to be installed on the host; Open `http://localhost:8000`.
 
 (`copy` is Windows; use `cp` elsewhere. `.env` defaults assume `thermovation_ai/` sits next to
 `app/`, and must also point `CELERY_BROKER_URL`/`CELERY_RESULT_BACKEND` at the Redis broker
@@ -27,7 +28,10 @@ on the Oracle VM — see `deploy/oracle-vm/README.md` to stand that up first.)
 The `worker` service in `docker-compose.yml` builds `Dockerfile.worker` (CUDA-enabled
 `pycolmap`, GPU passed through via Compose's `deploy.resources.reservations.devices`) and
 is the only thing that actually runs the pipeline stages — `app/tasks.py` dispatches to it
-over Celery, `app/main.py` never imports the pipeline's heavy dependencies directly.
+over Celery, `app/main.py` never imports the pipeline's heavy dependencies directly. The
+`web` service (`Dockerfile.web`) is a separate, much lighter image with no GPU/pycolmap
+dependencies — it's fine to run `web` on a machine without a GPU as long as `worker` runs
+somewhere that has one and can reach the same Postgres/Redis.
 
 ## API
 
