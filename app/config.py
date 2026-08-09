@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     thermovation_ai_dir: Path = Path("./thermovation_ai")
     celery_broker_url: str = "redis://localhost:6379/0"
     celery_result_backend: str = "redis://localhost:6379/1"
+    login_user: str = "thermovation"
+    login_password: str = "changeme"
+    session_token: str = "changeme"
 
     class Config:
         env_file = ".env"
