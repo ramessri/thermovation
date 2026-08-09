@@ -8,6 +8,12 @@ const STAGES = [
 ];
 const POLL_INTERVAL_MS = 3000;
 
+const loginSection = document.getElementById("login-section");
+const loginUser = document.getElementById("login-user");
+const loginPass = document.getElementById("login-pass");
+const loginBtn = document.getElementById("login-btn");
+const loginError = document.getElementById("login-error");
+
 const fileInput = document.getElementById("file-input");
 const dropzoneLabel = document.getElementById("dropzone-label");
 const submitBtn = document.getElementById("submit-btn");
@@ -22,6 +28,56 @@ const imageGrid = document.getElementById("image-grid");
 
 let pollTimer = null;
 let selectedFile = null;
+
+// --- Login (session cookie, set by the browser automatically on every request
+// after this — no header wiring needed for /jobs, /files, or <img> tags) ---
+
+async function hasSession() {
+  const res = await fetch("/jobs/00000000-0000-0000-0000-000000000000");
+  return res.status !== 401;
+}
+
+loginBtn.addEventListener("click", async () => {
+  loginBtn.disabled = true;
+  hide(loginError);
+  try {
+    const res = await fetch("/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: loginUser.value, password: loginPass.value }),
+    });
+    if (!res.ok) {
+      show(loginError);
+      return;
+    }
+    hide(loginSection);
+    show(uploadSection);
+  } finally {
+    loginBtn.disabled = false;
+  }
+});
+
+loginPass.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") loginBtn.click();
+});
+
+(async function init() {
+  if (await hasSession()) {
+    hide(loginSection);
+    show(uploadSection);
+  }
+})();
+
+function resetToLogin() {
+  clearInterval(pollTimer);
+  hide(uploadSection);
+  hide(statusSection);
+  hide(errorSection);
+  hide(resultSection);
+  loginUser.value = "";
+  loginPass.value = "";
+  show(loginSection);
+}
 
 fileInput.addEventListener("change", () => {
   selectedFile = fileInput.files[0] || null;
@@ -39,6 +95,10 @@ submitBtn.addEventListener("click", async () => {
 
   try {
     const res = await fetch("/jobs", { method: "POST", body: form });
+    if (res.status === 401) {
+      resetToLogin();
+      return;
+    }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.detail || `upload failed (${res.status})`);
@@ -49,7 +109,7 @@ submitBtn.addEventListener("click", async () => {
   } catch (err) {
     submitBtn.disabled = false;
     submitBtn.textContent = "Upload & run";
-    showError(err.message);
+    showError(err.message, null);
   }
 });
 
@@ -74,6 +134,11 @@ function pollJob(jobId) {
     let job;
     try {
       const res = await fetch(`/jobs/${jobId}`);
+      if (res.status === 401) {
+        clearInterval(pollTimer);
+        resetToLogin();
+        return;
+      }
       if (!res.ok) throw new Error(`status check failed (${res.status})`);
       job = await res.json();
     } catch (err) {
@@ -87,7 +152,7 @@ function pollJob(jobId) {
       showResult(job.result);
     } else if (job.status === "failed") {
       clearInterval(pollTimer);
-      showError(job.error || "pipeline failed with no error message");
+      showError(job.error || "pipeline failed with no error message", jobId);
     }
   };
   tick();
@@ -111,11 +176,21 @@ function showStatus() {
   show(statusSection);
 }
 
-function showError(message) {
+// Raw subprocess/traceback dumps are useful in Flower/docker logs but not to a
+// teammate looking at the page — collapse anything that isn't one of our own
+// short, curated messages into a generic note pointing at the job id.
+function friendlyError(message, jobId) {
+  const isCurated = message.length < 200 && !/Traceback|File "|\\|\//.test(message);
+  if (isCurated) return message;
+  const ref = jobId ? ` (job ${jobId})` : "";
+  return `Pipeline failed unexpectedly${ref}. Ask a developer to check the worker logs or Flower for the full error.`;
+}
+
+function showError(message, jobId) {
   hide(uploadSection);
   hide(statusSection);
   hide(resultSection);
-  errorText.textContent = message;
+  errorText.textContent = friendlyError(message, jobId);
   show(errorSection);
 }
 

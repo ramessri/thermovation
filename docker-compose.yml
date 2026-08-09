@@ -11,6 +11,9 @@ services:
       STORAGE_DIR: /app/storage
       CELERY_BROKER_URL: ${CELERY_BROKER_URL}
       CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
+      LOGIN_USER: ${LOGIN_USER}
+      LOGIN_PASSWORD: ${LOGIN_PASSWORD}
+      SESSION_TOKEN: ${SESSION_TOKEN}
     volumes:
       - ./storage:/app/storage
     ports:
