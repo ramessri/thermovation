@@ -15,6 +15,12 @@ WORKDIR /app
 RUN git clone --branch ${THERMOVATION_AI_REF} --depth 1 \
     https://github.com/ramessri/thermovation_ai.git /app/thermovation_ai
 
+# MetricAnything (one of the two depth models used by stage_depth_dims /
+# single_image_placement.py) isn't pip-installable — vendor its repo, same
+# manual step thermovation_ai/README.md's "Setup" section documents.
+RUN git clone --depth 1 https://github.com/metric-anything/metric-anything.git \
+    /app/thermovation_ai/08_depth/vendor/metric-anything
+
 COPY requirements-worker.txt /app/
 RUN pip install --no-cache-dir -r requirements-worker.txt
 

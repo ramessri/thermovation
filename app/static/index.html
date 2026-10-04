@@ -14,7 +14,7 @@
 <body>
   <main>
     <h1>Thermovation</h1>
-    <p class="subtitle">Upload a boiler-room video. Get room dimensions and a placement recommendation.</p>
+    <p class="subtitle">Upload a boiler-room video or photo. Get room dimensions and a placement recommendation.</p>
 
     <section id="login-section">
       <label for="login-user">Username</label>
@@ -26,11 +26,33 @@
     </section>
 
     <section id="upload-section" hidden>
+      <div class="mode-toggle">
+        <button type="button" id="mode-video-btn" class="mode-btn active">Video</button>
+        <button type="button" id="mode-photo-btn" class="mode-btn">Photo</button>
+      </div>
       <label class="dropzone" id="dropzone">
         <input type="file" id="file-input" accept=".mov,.mp4" hidden>
         <span id="dropzone-label">Choose a video (.mov / .mp4)</span>
       </label>
+      <label class="depth-model-row" id="depth-model-row" hidden>
+        Depth model
+        <select id="depth-model-select">
+          <option value="depthpro" selected>DepthPro</option>
+          <option value="metric_anything">MetricAnything</option>
+        </select>
+      </label>
       <button id="submit-btn" disabled>Upload &amp; run</button>
+    </section>
+
+    <section id="frame-gallery-section" hidden>
+      <h2>Pick a frame for a quick preview</h2>
+      <p class="hint">Optional — runs a fast single-frame placement result independently of the full pipeline below.</p>
+      <div class="frame-grid" id="frame-grid"></div>
+      <div id="quick-placement-panel" hidden>
+        <h3 id="quick-placement-title"></h3>
+        <div class="stat-grid" id="quick-stat-grid"></div>
+        <div class="image-grid" id="quick-image-grid"></div>
+      </div>
     </section>
 
     <section id="status-section" hidden>

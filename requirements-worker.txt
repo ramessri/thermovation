@@ -1,11 +1,17 @@
 # Standalone worker requirements — deliberately NOT `-r requirements.txt`, so the
 # worker image never pulls in fastapi/uvicorn/python-multipart it doesn't use.
 #
-# No torch/torchvision/transformers/ultralytics/sam2 here: confirmed by grepping every
-# production stage script (01_frames..06_placement, driven by run.py) that none of them
-# import torch — those heavier deps in thermovation_ai/requirements.txt are only used by
-# thermovation_ai/experiments/, which the FastAPI service never calls. Add them here (and
-# to Dockerfile.worker) only when a stage that actually needs them gets wired into the chain.
+# torch/transformers/sam2 ARE needed now: placement_depth.py and
+# single_image_placement.py load GDINO + SAM2 + DepthPro/MetricAnything +
+# SegFormer in-process (see thermovation_ai/README.md "Setup" and "GPU memory").
+# No ultralytics — detector stays fixed to gdino (Apache-2.0); ultralytics
+# (YOLO-World/YOLOE) is AGPL-3.0, see OPERATIONS.md §8, deliberately never wired in.
+# CUDA 12.x torch wheels (match the pycolmap-cuda12 build below):
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch
+torchvision
+transformers>=4.44.0
+sam2
 celery[redis]
 sqlalchemy
 psycopg2-binary

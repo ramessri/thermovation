@@ -39,6 +39,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
+      args:
+        # Without this, Dockerfile.worker's own ARG default (main) silently
+        # ships a build missing placement_depth.py / single_image_placement.py /
+        # the --depth-model flag on metric_anything_room_dims.py — all live only
+        # on 3drecon_methods right now. Update this once that branch merges to main.
+        THERMOVATION_AI_REF: 3drecon_methods
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,6 +56,10 @@ services:
       CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
     volumes:
       - ./storage:/app/storage
+      # GDINO/SAM2/DepthPro/SegFormer weights (multi-GB, first-run download from
+      # HF Hub) — without this they live in the container's ephemeral layer and
+      # get re-downloaded from scratch on every rebuild/recreate.
+      - hf_cache:/root/.cache/huggingface
     deploy:
       resources:
         reservations:
@@ -60,3 +70,4 @@ services:
 
 volumes:
   pgdata:
+  hf_cache:

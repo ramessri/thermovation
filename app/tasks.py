@@ -9,7 +9,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.gpu_info import detect_gpu_info
 from app.models import Job
-from app.paths import collect_result, video_path_for, work_dir_for
+from app.paths import collect_result, job_output_dir, video_path_for, work_dir_for
 
 sys.path.insert(0, str(settings.thermovation_ai_dir))
 from run import best_sparse_model  # noqa: E402  (thermovation_ai/run.py)
@@ -171,9 +171,41 @@ def stage_dims(job_id: str) -> None:
         db.close()
 
 
+@celery_app.task(name="app.tasks.stage_depth_dims")
+def stage_depth_dims(job_id: str) -> None:
+    """Non-fatal/best-effort: an SfM-independent L/W/H estimate, run alongside
+    (not instead of) room_dims.py's SfM-based numbers — length/width from the
+    MetricAnything run, height from the DepthPro run. Two separate subprocess
+    calls rather than one process loading both models, same reasoning as every
+    stage here being its own subprocess: each model's VRAM is released before
+    the next one loads (mind the 4GB-class GPU headroom — see OPERATIONS.md)."""
+    db = SessionLocal()
+    try:
+        job = _set_stage(db, job_id, "depth_dims")
+        work_dir = work_dir_for(job_id, job.video_filename)
+        frames_dir = work_dir / "frames"
+        depth_dir = work_dir / "depth_dims"
+
+        for depth_model in ("metric_anything", "depthpro"):
+            _run(
+                [
+                    sys.executable, "08_depth/metric_anything_room_dims.py",
+                    "--frames-dir", frames_dir, "--out", depth_dir,
+                    "--depth-model", depth_model,
+                ],
+                cwd=settings.thermovation_ai_dir,
+            )
+    finally:
+        db.close()
+
+
 @celery_app.task(name="app.tasks.stage_placement")
 def stage_placement(job_id: str) -> None:
-    """Non-fatal/best-effort: run.py continues (placement_skipped) if this errors."""
+    """Non-fatal/best-effort: continues (placement_skipped) if this errors.
+    Uses placement_depth.py (dense depth backprojection anchored to real SfM
+    calibration), not placement_3d.py — placement_depth.py keeps its own
+    frame auto-search; the frame-selection gallery does not feed this stage,
+    see run_single_frame_placement for the picked-frame path instead."""
     db = SessionLocal()
     try:
         job = _set_stage(db, job_id, "placement")
@@ -186,9 +218,72 @@ def stage_placement(job_id: str) -> None:
             return
 
         _run(
-            [sys.executable, "06_placement/placement_3d.py", sfm_dir, frames_dir, "--model", model_dir.name],
+            [sys.executable, "06_placement/placement_depth.py", sfm_dir, frames_dir, "--model", model_dir.name],
             cwd=settings.thermovation_ai_dir,
         )
+    finally:
+        db.close()
+
+
+@celery_app.task(name="app.tasks.run_single_frame_placement")
+def run_single_frame_placement(job_id: str, image_path: str, depth_model: str = "depthpro",
+                               is_primary: bool = False) -> None:
+    """Runs single_image_placement.py on ONE image — no SfM, no frame scanning.
+    Two callers share this task:
+      - the frame-selection gallery (is_primary=False): a side quest dispatched
+        independently of the main pipeline chain the moment the user picks a
+        frame, writes to the job's quick_placement_* fields, never touches
+        job.status/stage.
+      - a direct photo upload (is_primary=True): this IS the whole job, so it
+        writes to the same status/stage/result_json/error fields finalize_job
+        uses for the video pipeline.
+    Both go through Celery's single-concurrency worker (--concurrency=1
+    --pool=solo), so this never runs concurrently with a GPU-heavy chain stage
+    even though it isn't part of the chain — load-bearing on a 4GB-class GPU.
+    """
+    db = SessionLocal()
+    try:
+        job = db.get(Job, job_id)
+        if is_primary:
+            job.status = "running"
+            job.stage = "quick_placement"
+        else:
+            job.quick_placement_status = "pending"
+        db.commit()
+
+        out_dir = job_output_dir(job_id) / "quick_placement"
+        proc = _run(
+            [
+                sys.executable, "06_placement/single_image_placement.py", image_path,
+                "--depth-model", depth_model, "--out", out_dir,
+            ],
+            cwd=settings.thermovation_ai_dir,
+        )
+        result_path = out_dir / "placement.json"
+
+        job = db.get(Job, job_id)
+        if proc.returncode != 0 or not result_path.exists():
+            error = _tail(proc) or f"single-image placement failed (exit {proc.returncode})"
+            if is_primary:
+                job.status = "failed"
+                job.stage = "failed"
+                job.error = error
+            else:
+                job.quick_placement_status = "failed"
+                job.quick_placement_error = error
+            db.commit()
+            return
+
+        result = collect_result(out_dir)
+        result["placement"] = json.loads(result_path.read_text())
+        if is_primary:
+            job.status = "done"
+            job.stage = "completed"
+            job.result_json = result
+        else:
+            job.quick_placement_status = "done"
+            job.quick_placement_json = result
+        db.commit()
     finally:
         db.close()
 
@@ -227,7 +322,23 @@ def finalize_job(job_id: str) -> None:
         if dims_path.exists():
             status["room_dims"] = json.loads(dims_path.read_text())
 
-        placement_path = sfm_dir / "placement_3d.json"
+        depth_dir = work_dir / "depth_dims"
+        ma_dims_path = depth_dir / "metric_anything_room_dims.json"
+        dp_dims_path = depth_dir / "depthpro_room_dims.json"
+        if ma_dims_path.exists() and dp_dims_path.exists():
+            ma = json.loads(ma_dims_path.read_text())
+            dp = json.loads(dp_dims_path.read_text())
+            status["depth_room_dims"] = {
+                "length_cm": ma.get("length_cm"),
+                "width_cm": ma.get("width_cm"),
+                "height_cm": dp.get("height_cm"),
+                "length_width_source": "metric_anything",
+                "height_source": "depthpro",
+            }
+        else:
+            status["depth_room_dims_skipped"] = True
+
+        placement_path = sfm_dir / "placement_depth.json"
         if placement_path.exists():
             status["placement"] = json.loads(placement_path.read_text())
         else:
@@ -262,6 +373,24 @@ def mark_job_failed_from_error(job_id: str) -> None:
             job.status = "failed"
             job.stage = "failed"
             job.error = job.error or "pipeline task raised an unexpected error"
+            db.commit()
+    finally:
+        db.close()
+
+
+@celery_app.task(name="app.tasks.mark_quick_placement_failed_from_error")
+def mark_quick_placement_failed_from_error(job_id: str) -> None:
+    """Safety-net errback for run_single_frame_placement's is_primary=False path
+    (the frame-gallery side quest) — mirrors mark_job_failed_from_error, but must
+    NOT touch job.status/stage, since a quick-preview crash isn't a main-chain
+    failure. Without this, an exception the task's own try/except didn't
+    anticipate leaves quick_placement_status stuck on "pending" forever."""
+    db = SessionLocal()
+    try:
+        job = db.get(Job, job_id)
+        if job is not None and job.quick_placement_status != "failed":
+            job.quick_placement_status = "failed"
+            job.quick_placement_error = job.quick_placement_error or "quick placement task raised an unexpected error"
             db.commit()
     finally:
         db.close()

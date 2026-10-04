@@ -4,6 +4,20 @@ from pathlib import Path
 from app.config import OUTPUT_DIR, UPLOADS_DIR
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
+FRAME_GALLERY_TARGET = 24
+
+
+def sample_frame_names(frames_dir: Path, target: int = FRAME_GALLERY_TARGET) -> list[str]:
+    """Evenly-spaced frame filenames for the pick-a-frame gallery, not a literal
+    every-Nth stride — guarantees the first and last frame are included and the
+    picks spread across the whole video regardless of how many frames were
+    extracted. Returns every frame if there are already <= target."""
+    frames = sorted(p.name for p in frames_dir.glob("*.jpg"))
+    if len(frames) <= target:
+        return frames
+    step = (len(frames) - 1) / (target - 1)
+    idx = sorted({round(i * step) for i in range(target)})
+    return [frames[i] for i in idx]
 
 
 def video_path_for(job_id: str, video_filename: str) -> Path:
